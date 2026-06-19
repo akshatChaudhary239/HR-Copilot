@@ -1,0 +1,16 @@
+{
+  "name": "@hr-copilot/payments",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "razorpay": "^2.9.4",
+    "@hr-copilot/database": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2"
+  }
+}

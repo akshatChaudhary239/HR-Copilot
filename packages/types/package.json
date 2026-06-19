@@ -1,0 +1,12 @@
+{
+  "name": "@hr-copilot/types",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint src"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2"
+  }
+}

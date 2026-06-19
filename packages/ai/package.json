@@ -1,0 +1,16 @@
+{
+  "name": "@hr-copilot/ai",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@hr-copilot/database": "workspace:*",
+    "@hr-copilot/types": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2"
+  }
+}

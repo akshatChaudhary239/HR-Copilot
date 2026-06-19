@@ -1,0 +1,2527 @@
+# HR COPILOT — COMPLETE ANTIGRAVITY IMPLEMENTATION PROMPT
+
+> **Classification:** Production-Grade SaaS Platform  
+> **Type:** AI-Powered Hiring Infrastructure (IaaS for Recruitment)  
+> **Audience:** Senior Engineering Team  
+> **Instruction Level:** Exact. Do not deviate from architecture decisions. Every section is authoritative.
+
+---
+
+## SECTION 0 — MANDATORY READING BEFORE ANY CODE
+
+Read this entire document before writing a single line. This prompt is the contract. Decisions made here override any framework defaults, community conventions, or "best practice" shortcuts that conflict with what is written.
+
+**Platform Summary:**  
+HR Copilot automates the first phase of hiring: resume screening, candidate matching, AI-conducted interviews, evaluation, and ranking. Companies pay to create Hiring Campaigns. Candidates flow through HR Copilot's infrastructure. The company never hosts any interview logic. All AI computation stays on HR Copilot servers. The final hiring decision is always made by a human.
+
+**Non-Negotiables:**
+- HR Copilot never automatically hires anyone.
+- All candidate data must have a configurable retention lifecycle with PII deletion after archival.
+- The AI layer must be fully abstracted — zero direct OpenRouter calls in business logic.
+- Multi-tenancy is enforced at the database query level, not just middleware.
+- Razorpay signature verification is mandatory on every webhook.
+
+---
+
+## SECTION 1 — MONOREPO FILE STRUCTURE
+
+Use **pnpm workspaces**. The root `package.json` declares workspaces. Every package is independently typed.
+
+```
+hr-copilot/
+├── .env.example
+├── .eslintrc.js
+├── .gitignore
+├── .prettierrc
+├── pnpm-workspace.yaml
+├── turbo.json
+├── package.json
+│
+├── apps/
+│   ├── web/                          # Next.js 15+ frontend
+│   │   ├── app/
+│   │   │   ├── (marketing)/          # Public marketing pages (landing, pricing, about)
+│   │   │   │   ├── page.tsx
+│   │   │   │   ├── pricing/page.tsx
+│   │   │   │   └── layout.tsx
+│   │   │   ├── (auth)/               # Clerk auth pages
+│   │   │   │   ├── sign-in/[[...sign-in]]/page.tsx
+│   │   │   │   └── sign-up/[[...sign-up]]/page.tsx
+│   │   │   ├── (dashboard)/          # Protected company dashboard
+│   │   │   │   ├── layout.tsx        # Sidebar + topbar shell
+│   │   │   │   ├── overview/page.tsx
+│   │   │   │   ├── campaigns/
+│   │   │   │   │   ├── page.tsx
+│   │   │   │   │   ├── new/page.tsx
+│   │   │   │   │   └── [id]/
+│   │   │   │   │       ├── page.tsx
+│   │   │   │   │       ├── applicants/page.tsx
+│   │   │   │   │       ├── interviews/page.tsx
+│   │   │   │   │       ├── rankings/page.tsx
+│   │   │   │   │       └── settings/page.tsx
+│   │   │   │   ├── payments/page.tsx
+│   │   │   │   ├── team/page.tsx
+│   │   │   │   ├── analytics/page.tsx
+│   │   │   │   ├── billing/page.tsx
+│   │   │   │   └── settings/page.tsx
+│   │   │   ├── apply/
+│   │   │   │   └── [campaignSlug]/
+│   │   │   │       ├── page.tsx      # Public candidate apply page
+│   │   │   │       ├── interview/page.tsx
+│   │   │   │       └── complete/page.tsx
+│   │   │   ├── embed/
+│   │   │   │   └── [campaignSlug]/
+│   │   │   │       └── page.tsx      # Embeddable widget iframe target
+│   │   │   └── layout.tsx
+│   │   ├── components/
+│   │   │   ├── dashboard/
+│   │   │   ├── campaign/
+│   │   │   ├── candidate/
+│   │   │   ├── interview/
+│   │   │   ├── embed/
+│   │   │   └── shared/
+│   │   ├── hooks/
+│   │   ├── lib/
+│   │   │   ├── api-client.ts
+│   │   │   └── utils.ts
+│   │   ├── public/
+│   │   │   └── embed.js              # Public embeddable script
+│   │   ├── next.config.ts
+│   │   ├── tailwind.config.ts
+│   │   └── tsconfig.json
+│   │
+│   └── api/                          # Express.js backend
+│       ├── src/
+│       │   ├── index.ts              # Server entry
+│       │   ├── app.ts                # Express app setup
+│       │   ├── config/
+│       │   │   ├── env.ts            # Zod-validated env
+│       │   │   ├── redis.ts
+│       │   │   └── database.ts
+│       │   ├── middleware/
+│       │   │   ├── auth.ts           # Clerk JWT verification
+│       │   │   ├── tenant.ts         # Org isolation enforcement
+│       │   │   ├── rateLimit.ts      # Per-route rate limiting
+│       │   │   ├── validate.ts       # Zod request validation
+│       │   │   ├── audit.ts          # Audit log injection
+│       │   │   └── errorHandler.ts
+│       │   ├── routes/
+│       │   │   ├── auth.routes.ts
+│       │   │   ├── campaigns.routes.ts
+│       │   │   ├── candidates.routes.ts
+│       │   │   ├── interviews.routes.ts
+│       │   │   ├── payments.routes.ts
+│       │   │   ├── widgets.routes.ts
+│       │   │   ├── analytics.routes.ts
+│       │   │   ├── team.routes.ts
+│       │   │   └── admin.routes.ts
+│       │   ├── controllers/
+│       │   │   ├── campaigns.controller.ts
+│       │   │   ├── candidates.controller.ts
+│       │   │   ├── interviews.controller.ts
+│       │   │   ├── payments.controller.ts
+│       │   │   └── analytics.controller.ts
+│       │   ├── services/
+│       │   │   ├── campaign.service.ts
+│       │   │   ├── candidate.service.ts
+│       │   │   ├── resume.service.ts
+│       │   │   ├── matching.service.ts
+│       │   │   ├── interview.service.ts
+│       │   │   ├── evaluation.service.ts
+│       │   │   ├── ranking.service.ts
+│       │   │   ├── report.service.ts
+│       │   │   ├── payment.service.ts
+│       │   │   ├── retention.service.ts
+│       │   │   └── embed.service.ts
+│       │   ├── jobs/                 # BullMQ workers
+│       │   │   ├── queues.ts
+│       │   │   ├── workers/
+│       │   │   │   ├── resumeParser.worker.ts
+│       │   │   │   ├── jdMatcher.worker.ts
+│       │   │   │   ├── questionGen.worker.ts
+│       │   │   │   ├── evaluator.worker.ts
+│       │   │   │   └── retention.worker.ts
+│       │   │   └── schedulers/
+│       │   │       └── retention.scheduler.ts
+│       │   └── utils/
+│       │       ├── slugify.ts
+│       │       ├── pagination.ts
+│       │       └── errors.ts
+│       ├── tsconfig.json
+│       └── package.json
+│
+├── packages/
+│   ├── database/                     # Prisma client + schema
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma
+│   │   │   └── migrations/
+│   │   ├── src/
+│   │   │   └── index.ts              # Re-exports PrismaClient
+│   │   └── package.json
+│   │
+│   ├── ai/                           # AI abstraction layer
+│   │   ├── src/
+│   │   │   ├── providers/
+│   │   │   │   ├── base.provider.ts  # Abstract AIProvider interface
+│   │   │   │   ├── openrouter.provider.ts
+│   │   │   │   └── index.ts
+│   │   │   ├── tasks/
+│   │   │   │   ├── resumeParser.ts
+│   │   │   │   ├── jdMatcher.ts
+│   │   │   │   ├── questionGenerator.ts
+│   │   │   │   └── evaluator.ts
+│   │   │   ├── prompts/
+│   │   │   │   ├── resume-parse.prompt.ts
+│   │   │   │   ├── jd-match.prompt.ts
+│   │   │   │   ├── question-gen.prompt.ts
+│   │   │   │   └── evaluate.prompt.ts
+│   │   │   └── index.ts
+│   │   └── package.json
+│   │
+│   ├── types/                        # Shared TypeScript types
+│   │   ├── src/
+│   │   │   ├── campaign.types.ts
+│   │   │   ├── candidate.types.ts
+│   │   │   ├── interview.types.ts
+│   │   │   ├── ai.types.ts
+│   │   │   └── index.ts
+│   │   └── package.json
+│   │
+│   ├── auth/                         # Clerk helpers + RBAC
+│   │   ├── src/
+│   │   │   ├── clerk.ts
+│   │   │   ├── rbac.ts
+│   │   │   └── index.ts
+│   │   └── package.json
+│   │
+│   ├── payments/                     # Razorpay integration
+│   │   ├── src/
+│   │   │   ├── razorpay.ts
+│   │   │   ├── webhooks.ts
+│   │   │   └── index.ts
+│   │   └── package.json
+│   │
+│   ├── storage/                      # Cloudflare R2
+│   │   ├── src/
+│   │   │   ├── r2.ts
+│   │   │   ├── upload.ts
+│   │   │   └── index.ts
+│   │   └── package.json
+│   │
+│   └── utils/
+│       ├── src/
+│       │   ├── slugify.ts
+│       │   ├── date.ts
+│       │   ├── score.ts
+│       │   └── index.ts
+│       └── package.json
+```
+
+---
+
+## SECTION 2 — COMPLETE PRISMA SCHEMA
+
+File: `packages/database/prisma/schema.prisma`
+
+```prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  OWNER
+  ADMIN
+  RECRUITER
+  VIEWER
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  FREELANCE
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  CLOSED
+  ARCHIVED
+}
+
+enum CandidateStatus {
+  APPLIED
+  SCREENING
+  INTERVIEW_PENDING
+  INTERVIEWING
+  EVALUATED
+  RANKED
+  REJECTED
+  ARCHIVED
+}
+
+enum InterviewStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  EXPIRED
+}
+
+enum QuestionCategory {
+  RESUME
+  TECHNICAL
+  SCENARIO
+  BEHAVIORAL
+  COMMUNICATION
+}
+
+enum HiringRecommendation {
+  STRONG_HIRE
+  HIRE
+  CONSIDER
+  REJECT
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  VIEW
+  EXPORT
+  LOGIN
+  PAYMENT
+}
+
+// ─── CORE ENTITIES ────────────────────────────────────────────────────────────
+
+model Organization {
+  id                String           @id @default(cuid())
+  clerkOrgId        String           @unique
+  name              String
+  slug              String           @unique
+  logoUrl           String?
+  website           String?
+  industry          String?
+  size              String?
+  timezone          String           @default("UTC")
+  retentionDays     Int              @default(180)
+  isActive          Boolean          @default(true)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  users             OrganizationUser[]
+  campaigns         HiringCampaign[]
+  payments          Payment[]
+  subscriptions     Subscription[]
+  apiKeys           ApiKey[]
+  auditLogs         AuditLog[]
+  settings          OrganizationSettings?
+
+  @@index([clerkOrgId])
+  @@index([slug])
+}
+
+model OrganizationSettings {
+  id                    String       @id @default(cuid())
+  organizationId        String       @unique
+  defaultInterviewLimit Int          @default(100)
+  defaultCandidateLimit Int          @default(5)
+  emailNotifications    Boolean      @default(true)
+  webhookUrl            String?
+  webhookSecret         String?
+  updatedAt             DateTime     @updatedAt
+
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String             @id @default(cuid())
+  clerkUserId   String             @unique
+  email         String             @unique
+  firstName     String?
+  lastName      String?
+  avatarUrl     String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  organizations OrganizationUser[]
+  auditLogs     AuditLog[]
+
+  @@index([clerkUserId])
+  @@index([email])
+}
+
+model OrganizationUser {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String
+  role           UserRole     @default(VIEWER)
+  joinedAt       DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+// ─── CAMPAIGNS ────────────────────────────────────────────────────────────────
+
+model HiringCampaign {
+  id                   String         @id @default(cuid())
+  organizationId       String
+  title                String
+  slug                 String
+  employmentType       EmploymentType
+  salaryMin            Int?
+  salaryMax            Int?
+  salaryCurrency       String         @default("INR")
+  location             String?
+  isRemote             Boolean        @default(false)
+  experienceMinYears   Int            @default(0)
+  experienceMaxYears   Int?
+  requiredSkills       String[]
+  preferredSkills      String[]
+  jobDescription       String         @db.Text
+  responsibilities     String[]
+  applicationDeadline  DateTime?
+  interviewLimit       Int            @default(100)
+  finalCandidateCount  Int            @default(5)
+  status               CampaignStatus @default(DRAFT)
+  publishedAt          DateTime?
+  closedAt             DateTime?
+  archivedAt           DateTime?
+  retentionDeadline    DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  organization         Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  candidates           Candidate[]
+  embedWidget          EmbedWidget?
+  payment              Payment?
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@index([slug])
+  @@index([status])
+}
+
+model EmbedWidget {
+  id             String         @id @default(cuid())
+  campaignId     String         @unique
+  widgetToken    String         @unique @default(cuid())
+  buttonLabel    String         @default("Apply Now")
+  buttonColor    String         @default("#2563EB")
+  allowedOrigins String[]
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  campaign       HiringCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([widgetToken])
+}
+
+// ─── CANDIDATES ───────────────────────────────────────────────────────────────
+
+model Candidate {
+  id               String          @id @default(cuid())
+  campaignId       String
+  email            String
+  firstName        String
+  lastName         String
+  phone            String?
+  linkedinUrl      String?
+  githubUrl        String?
+  portfolioUrl     String?
+  status           CandidateStatus @default(APPLIED)
+  matchScore       Float?
+  interviewScore   Float?
+  overallRank      Int?
+  isPiiDeleted     Boolean         @default(false)
+  appliedAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  campaign         HiringCampaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  resume           Resume?
+  parsedProfile    ParsedProfile?
+  jdMatch          JdMatch?
+  interviewSession InterviewSession?
+  evaluation       CandidateEvaluation?
+  ranking          CandidateRanking?
+
+  @@unique([campaignId, email])
+  @@index([campaignId])
+  @@index([status])
+  @@index([matchScore])
+}
+
+model Resume {
+  id            String    @id @default(cuid())
+  candidateId   String    @unique
+  r2Key         String
+  r2Url         String
+  fileName      String
+  mimeType      String
+  fileSizeBytes Int
+  uploadedAt    DateTime  @default(now())
+
+  candidate     Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model ParsedProfile {
+  id               String    @id @default(cuid())
+  candidateId      String    @unique
+  rawText          String    @db.Text
+  skills           String[]
+  experienceYears  Float?
+  currentRole      String?
+  currentCompany   String?
+  education        Json
+  certifications   String[]
+  projects         Json
+  techStack        String[]
+  languages        String[]
+  achievements     String[]
+  parsedAt         DateTime  @default(now())
+  parserVersion    String    @default("1.0")
+
+  candidate        Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model JdMatch {
+  id                  String    @id @default(cuid())
+  candidateId         String    @unique
+  overallScore        Float
+  skillsScore         Float
+  experienceScore     Float
+  educationScore      Float
+  techStackScore      Float
+  matchedSkills       String[]
+  missingSkills       String[]
+  matchBreakdown      Json
+  computedAt          DateTime  @default(now())
+
+  candidate           Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+// ─── INTERVIEWS ───────────────────────────────────────────────────────────────
+
+model InterviewSession {
+  id               String          @id @default(cuid())
+  candidateId      String          @unique
+  sessionToken     String          @unique @default(cuid())
+  status           InterviewStatus @default(NOT_STARTED)
+  totalQuestions   Int             @default(10)
+  currentQuestion  Int             @default(0)
+  startedAt        DateTime?
+  completedAt      DateTime?
+  expiresAt        DateTime
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  candidate        Candidate           @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  questions        InterviewQuestion[]
+
+  @@index([sessionToken])
+  @@index([status])
+}
+
+model InterviewQuestion {
+  id              String           @id @default(cuid())
+  sessionId       String
+  category        QuestionCategory
+  questionText    String           @db.Text
+  context         String?          @db.Text
+  orderIndex      Int
+  timeLimitSecs   Int              @default(120)
+  createdAt       DateTime         @default(now())
+
+  session         InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  answer          InterviewAnswer?
+
+  @@index([sessionId])
+}
+
+model InterviewAnswer {
+  id              String            @id @default(cuid())
+  questionId      String            @unique
+  answerText      String            @db.Text
+  durationSecs    Int?
+  submittedAt     DateTime          @default(now())
+
+  question        InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+// ─── EVALUATION & RANKING ─────────────────────────────────────────────────────
+
+model CandidateEvaluation {
+  id                    String               @id @default(cuid())
+  candidateId           String               @unique
+  technicalScore        Float
+  communicationScore    Float
+  problemSolvingScore   Float
+  experienceScore       Float
+  confidenceScore       Float
+  overallScore          Float
+  strengths             String[]
+  weaknesses            String[]
+  riskFactors           String[]
+  recommendation        HiringRecommendation
+  evaluationSummary     String               @db.Text
+  evaluatedAt           DateTime             @default(now())
+  evaluatorVersion      String               @default("1.0")
+
+  candidate             Candidate            @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model CandidateRanking {
+  id             String    @id @default(cuid())
+  candidateId    String    @unique
+  campaignId     String
+  rank           Int
+  percentile     Float?
+  isTopCandidate Boolean   @default(false)
+  rankedAt       DateTime  @default(now())
+
+  candidate      Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, rank])
+}
+
+// ─── PAYMENTS ─────────────────────────────────────────────────────────────────
+
+model Payment {
+  id                   String        @id @default(cuid())
+  organizationId       String
+  campaignId           String?       @unique
+  razorpayOrderId      String        @unique
+  razorpayPaymentId    String?
+  razorpaySignature    String?
+  amount               Int
+  currency             String        @default("INR")
+  status               PaymentStatus @default(PENDING)
+  planType             String
+  metadata             Json?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  organization         Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign             HiringCampaign? @relation(fields: [campaignId], references: [id])
+
+  @@index([organizationId])
+  @@index([razorpayOrderId])
+}
+
+model Subscription {
+  id             String       @id @default(cuid())
+  organizationId String
+  planId         String
+  planName       String
+  status         String
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean  @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+// ─── TRAINING DATA ────────────────────────────────────────────────────────────
+
+model TrainingRecord {
+  id                String   @id @default(cuid())
+  campaignId        String
+  requiredSkills    String[]
+  preferredSkills   String[]
+  experienceRange   Json
+  candidateSkills   String[]
+  techStack         String[]
+  matchScore        Float
+  questions         Json
+  answers           Json
+  scores            Json
+  recommendation    String
+  finalOutcome      String?
+  isAnonymized      Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  @@index([campaignId])
+  @@index([isAnonymized])
+}
+
+// ─── SECURITY & AUDIT ─────────────────────────────────────────────────────────
+
+model ApiKey {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  keyHash        String       @unique
+  keyPrefix      String
+  scopes         String[]
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  isActive       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([keyHash])
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id             String      @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         AuditAction
+  resource       String
+  resourceId     String?
+  details        Json?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime    @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([resource, resourceId])
+}
+```
+
+---
+
+## SECTION 3 — ENVIRONMENT VARIABLES
+
+All env vars must be validated via Zod at startup. If validation fails, the process must exit with a clear error.
+
+File: `apps/api/src/config/env.ts`
+
+```typescript
+import { z } from 'zod'
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'staging', 'production']),
+  PORT: z.string().default('4000'),
+
+  // Database
+  DATABASE_URL: z.string().url(),
+
+  // Redis
+  REDIS_URL: z.string().url(),
+
+  // Clerk
+  CLERK_SECRET_KEY: z.string().min(1),
+  CLERK_PUBLISHABLE_KEY: z.string().min(1),
+  CLERK_WEBHOOK_SECRET: z.string().min(1),
+
+  // Cloudflare R2
+  R2_ACCOUNT_ID: z.string().min(1),
+  R2_ACCESS_KEY_ID: z.string().min(1),
+  R2_SECRET_ACCESS_KEY: z.string().min(1),
+  R2_BUCKET_NAME: z.string().min(1),
+  R2_PUBLIC_URL: z.string().url(),
+
+  // AI
+  OPENROUTER_API_KEY: z.string().min(1),
+  OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
+  AI_MODEL: z.string().default('qwen/qwen-2.5-72b-instruct:free'),
+
+  // Razorpay
+  RAZORPAY_KEY_ID: z.string().min(1),
+  RAZORPAY_KEY_SECRET: z.string().min(1),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1),
+
+  // App
+  API_URL: z.string().url(),
+  WEB_URL: z.string().url(),
+  EMBED_ALLOWED_ORIGINS: z.string().optional(),
+})
+
+export const env = envSchema.parse(process.env)
+```
+
+---
+
+## SECTION 4 — AI ABSTRACTION LAYER
+
+**This is the most architecturally critical package.** Zero OpenRouter imports outside this package.
+
+### 4.1 Base Provider Interface
+
+File: `packages/ai/src/providers/base.provider.ts`
+
+```typescript
+export interface AIMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface AICompletionOptions {
+  messages: AIMessage[]
+  temperature?: number
+  maxTokens?: number
+  responseFormat?: 'text' | 'json'
+}
+
+export interface AICompletionResult {
+  content: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  latencyMs: number
+}
+
+export abstract class AIProvider {
+  abstract readonly name: string
+  abstract readonly model: string
+
+  abstract complete(options: AICompletionOptions): Promise<AICompletionResult>
+
+  async completeJSON<T>(options: AICompletionOptions): Promise<T> {
+    const result = await this.complete({
+      ...options,
+      responseFormat: 'json',
+    })
+    return JSON.parse(result.content) as T
+  }
+}
+```
+
+### 4.2 OpenRouter Provider
+
+File: `packages/ai/src/providers/openrouter.provider.ts`
+
+```typescript
+import { AIProvider, AICompletionOptions, AICompletionResult } from './base.provider'
+
+export class OpenRouterProvider extends AIProvider {
+  readonly name = 'openrouter'
+  readonly model: string
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl: string,
+    model: string
+  ) {
+    super()
+    this.model = model
+  }
+
+  async complete(options: AICompletionOptions): Promise<AICompletionResult> {
+    const start = Date.now()
+    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': 'https://hrcopilot.ai',
+        'X-Title': 'HR Copilot',
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages: options.messages,
+        temperature: options.temperature ?? 0.3,
+        max_tokens: options.maxTokens ?? 2048,
+        ...(options.responseFormat === 'json' && {
+          response_format: { type: 'json_object' },
+        }),
+      }),
+    })
+
+    if (!response.ok) {
+      const err = await response.text()
+      throw new Error(`OpenRouter error ${response.status}: ${err}`)
+    }
+
+    const data = await response.json()
+    const latencyMs = Date.now() - start
+
+    return {
+      content: data.choices[0].message.content,
+      model: data.model,
+      inputTokens: data.usage?.prompt_tokens ?? 0,
+      outputTokens: data.usage?.completion_tokens ?? 0,
+      latencyMs,
+    }
+  }
+}
+```
+
+### 4.3 AI Tasks
+
+#### Resume Parser
+
+File: `packages/ai/src/tasks/resumeParser.ts`
+
+```typescript
+import { AIProvider } from '../providers/base.provider'
+import { RESUME_PARSE_PROMPT } from '../prompts/resume-parse.prompt'
+
+export interface ParsedResumeData {
+  skills: string[]
+  experienceYears: number
+  currentRole: string | null
+  currentCompany: string | null
+  education: Array<{
+    degree: string
+    field: string
+    institution: string
+    year: number | null
+  }>
+  certifications: string[]
+  projects: Array<{
+    name: string
+    description: string
+    techStack: string[]
+  }>
+  techStack: string[]
+  languages: string[]
+  achievements: string[]
+  rawSummary: string
+}
+
+export async function parseResume(
+  provider: AIProvider,
+  resumeText: string
+): Promise<ParsedResumeData> {
+  return provider.completeJSON<ParsedResumeData>({
+    messages: [
+      { role: 'system', content: RESUME_PARSE_PROMPT },
+      { role: 'user', content: `Extract structured data from this resume:\n\n${resumeText}` },
+    ],
+    temperature: 0.1,
+    maxTokens: 2048,
+  })
+}
+```
+
+#### JD Matcher
+
+File: `packages/ai/src/tasks/jdMatcher.ts`
+
+```typescript
+import { AIProvider } from '../providers/base.provider'
+import { JD_MATCH_PROMPT } from '../prompts/jd-match.prompt'
+import { ParsedResumeData } from './resumeParser'
+
+export interface JdMatchResult {
+  overallScore: number       // 0-100
+  skillsScore: number
+  experienceScore: number
+  educationScore: number
+  techStackScore: number
+  matchedSkills: string[]
+  missingSkills: string[]
+  matchBreakdown: Record<string, string>
+  summary: string
+}
+
+export interface JdMatchInput {
+  jobTitle: string
+  jobDescription: string
+  requiredSkills: string[]
+  preferredSkills: string[]
+  experienceMinYears: number
+  experienceMaxYears: number | null
+  candidate: ParsedResumeData
+}
+
+export async function matchCandidateToJd(
+  provider: AIProvider,
+  input: JdMatchInput
+): Promise<JdMatchResult> {
+  return provider.completeJSON<JdMatchResult>({
+    messages: [
+      { role: 'system', content: JD_MATCH_PROMPT },
+      {
+        role: 'user',
+        content: JSON.stringify(input),
+      },
+    ],
+    temperature: 0.1,
+    maxTokens: 1024,
+  })
+}
+```
+
+#### Question Generator
+
+File: `packages/ai/src/tasks/questionGenerator.ts`
+
+```typescript
+import { AIProvider } from '../providers/base.provider'
+import { QUESTION_GEN_PROMPT } from '../prompts/question-gen.prompt'
+import { ParsedResumeData } from './resumeParser'
+
+export interface GeneratedQuestion {
+  category: 'RESUME' | 'TECHNICAL' | 'SCENARIO' | 'BEHAVIORAL' | 'COMMUNICATION'
+  questionText: string
+  context: string
+  timeLimitSecs: number
+}
+
+export interface QuestionGenInput {
+  jobTitle: string
+  jobDescription: string
+  requiredSkills: string[]
+  candidate: ParsedResumeData
+  questionCount?: number
+}
+
+export async function generateInterviewQuestions(
+  provider: AIProvider,
+  input: QuestionGenInput
+): Promise<GeneratedQuestion[]> {
+  const result = await provider.completeJSON<{ questions: GeneratedQuestion[] }>({
+    messages: [
+      { role: 'system', content: QUESTION_GEN_PROMPT },
+      {
+        role: 'user',
+        content: JSON.stringify({ ...input, questionCount: input.questionCount ?? 10 }),
+      },
+    ],
+    temperature: 0.7,
+    maxTokens: 3000,
+  })
+  return result.questions
+}
+```
+
+#### Evaluator
+
+File: `packages/ai/src/tasks/evaluator.ts`
+
+```typescript
+import { AIProvider } from '../providers/base.provider'
+import { EVALUATE_PROMPT } from '../prompts/evaluate.prompt'
+
+export interface EvaluationInput {
+  jobTitle: string
+  requiredSkills: string[]
+  candidateProfile: Record<string, unknown>
+  questionsAndAnswers: Array<{
+    category: string
+    question: string
+    answer: string
+    timeTaken: number
+  }>
+}
+
+export interface EvaluationResult {
+  technicalScore: number
+  communicationScore: number
+  problemSolvingScore: number
+  experienceScore: number
+  confidenceScore: number
+  overallScore: number
+  strengths: string[]
+  weaknesses: string[]
+  riskFactors: string[]
+  recommendation: 'STRONG_HIRE' | 'HIRE' | 'CONSIDER' | 'REJECT'
+  evaluationSummary: string
+}
+
+export async function evaluateCandidate(
+  provider: AIProvider,
+  input: EvaluationInput
+): Promise<EvaluationResult> {
+  return provider.completeJSON<EvaluationResult>({
+    messages: [
+      { role: 'system', content: EVALUATE_PROMPT },
+      { role: 'user', content: JSON.stringify(input) },
+    ],
+    temperature: 0.2,
+    maxTokens: 2048,
+  })
+}
+```
+
+### 4.4 Prompt Files
+
+All prompts are versioned strings in dedicated files. Example:
+
+File: `packages/ai/src/prompts/resume-parse.prompt.ts`
+
+```typescript
+export const RESUME_PARSE_PROMPT = `
+You are a precise resume parser. Extract structured data from the provided resume text.
+
+Return a valid JSON object with exactly this structure:
+{
+  "skills": ["string"],
+  "experienceYears": number,
+  "currentRole": "string or null",
+  "currentCompany": "string or null",
+  "education": [{ "degree": "string", "field": "string", "institution": "string", "year": number|null }],
+  "certifications": ["string"],
+  "projects": [{ "name": "string", "description": "string", "techStack": ["string"] }],
+  "techStack": ["string"],
+  "languages": ["string"],
+  "achievements": ["string"],
+  "rawSummary": "string"
+}
+
+Rules:
+- experienceYears: calculate total professional years from work history
+- skills: all technical and soft skills mentioned
+- techStack: only technologies, frameworks, tools
+- Do not invent data not present in the resume
+- Return only valid JSON, no markdown, no commentary
+`.trim()
+```
+
+Write equivalent prompts for jd-match, question-gen, and evaluate. Each prompt must specify exact JSON output structure, have clear rules, and forbid hallucination.
+
+---
+
+## SECTION 5 — QUEUE SYSTEM
+
+Use **BullMQ** with Redis. Every async operation goes through a queue. Never call AI directly from request handlers.
+
+### 5.1 Queue Definitions
+
+File: `apps/api/src/jobs/queues.ts`
+
+```typescript
+import { Queue } from 'bullmq'
+import { redis } from '../config/redis'
+
+const connection = redis
+
+export const queues = {
+  resumeParser: new Queue('resume-parser', { connection }),
+  jdMatcher: new Queue('jd-matcher', { connection }),
+  questionGen: new Queue('question-gen', { connection }),
+  evaluator: new Queue('evaluator', { connection }),
+  retention: new Queue('retention', { connection }),
+}
+
+export type ResumeParserJob = {
+  candidateId: string
+  campaignId: string
+  r2Key: string
+}
+
+export type JdMatcherJob = {
+  candidateId: string
+  campaignId: string
+}
+
+export type QuestionGenJob = {
+  candidateId: string
+  sessionId: string
+  campaignId: string
+}
+
+export type EvaluatorJob = {
+  candidateId: string
+  sessionId: string
+}
+```
+
+### 5.2 Worker Pattern
+
+Every worker follows this pattern:
+
+```typescript
+import { Worker } from 'bullmq'
+import { redis } from '../../config/redis'
+import { prisma } from '@hr-copilot/database'
+import { aiProvider } from '../../services/ai.service'
+import { parseResume } from '@hr-copilot/ai'
+import type { ResumeParserJob } from '../queues'
+
+export const resumeParserWorker = new Worker<ResumeParserJob>(
+  'resume-parser',
+  async (job) => {
+    const { candidateId, campaignId, r2Key } = job.data
+
+    // 1. Download resume from R2
+    const resumeText = await downloadAndExtractText(r2Key)
+
+    // 2. Parse with AI
+    const parsed = await parseResume(aiProvider, resumeText)
+
+    // 3. Store parsed profile
+    await prisma.parsedProfile.upsert({
+      where: { candidateId },
+      update: { ...parsed },
+      create: { candidateId, ...parsed },
+    })
+
+    // 4. Update candidate status
+    await prisma.candidate.update({
+      where: { id: candidateId },
+      data: { status: 'SCREENING' },
+    })
+
+    // 5. Enqueue JD matching
+    await queues.jdMatcher.add('match', { candidateId, campaignId })
+  },
+  {
+    connection: redis,
+    concurrency: 5,
+    limiter: { max: 10, duration: 1000 }, // 10 jobs/sec max
+  }
+)
+
+resumeParserWorker.on('failed', async (job, err) => {
+  console.error(`Resume parser failed for job ${job?.id}:`, err)
+  // Update candidate to error state, notify ops
+})
+```
+
+Implement all 5 workers following this exact pattern.
+
+---
+
+## SECTION 6 — API ROUTES (COMPLETE)
+
+### 6.1 Base Express Setup
+
+File: `apps/api/src/app.ts`
+
+```typescript
+import express from 'express'
+import helmet from 'helmet'
+import cors from 'cors'
+import { authRoutes } from './routes/auth.routes'
+import { campaignRoutes } from './routes/campaigns.routes'
+import { candidateRoutes } from './routes/candidates.routes'
+import { interviewRoutes } from './routes/interviews.routes'
+import { paymentRoutes } from './routes/payments.routes'
+import { widgetRoutes } from './routes/widgets.routes'
+import { analyticsRoutes } from './routes/analytics.routes'
+import { teamRoutes } from './routes/team.routes'
+import { adminRoutes } from './routes/admin.routes'
+import { errorHandler } from './middleware/errorHandler'
+import { auditMiddleware } from './middleware/audit'
+
+export const app = express()
+
+app.use(helmet())
+app.use(cors({ origin: getAllowedOrigins, credentials: true }))
+app.use(express.json({ limit: '10mb' }))
+
+// Razorpay webhooks need raw body
+app.use('/api/payments/webhook', express.raw({ type: 'application/json' }))
+
+app.use(auditMiddleware)
+
+app.use('/api/auth', authRoutes)
+app.use('/api/campaigns', campaignRoutes)
+app.use('/api/candidates', candidateRoutes)
+app.use('/api/interviews', interviewRoutes)
+app.use('/api/payments', paymentRoutes)
+app.use('/api/widgets', widgetRoutes)
+app.use('/api/analytics', analyticsRoutes)
+app.use('/api/team', teamRoutes)
+app.use('/api/admin', adminRoutes)
+
+app.use(errorHandler)
+```
+
+### 6.2 Complete Route Map
+
+```
+# AUTH
+POST   /api/auth/webhook                    # Clerk webhook (user created/deleted)
+GET    /api/auth/me                         # Current user + org context
+
+# CAMPAIGNS
+GET    /api/campaigns                       # List org campaigns
+POST   /api/campaigns                       # Create campaign (returns draft)
+GET    /api/campaigns/:id                   # Get campaign detail
+PUT    /api/campaigns/:id                   # Update campaign
+POST   /api/campaigns/:id/publish           # Publish (requires payment)
+POST   /api/campaigns/:id/pause
+POST   /api/campaigns/:id/close
+GET    /api/campaigns/:id/embed             # Get embed codes
+GET    /api/campaigns/:id/stats             # Campaign statistics
+
+# CANDIDATES
+GET    /api/campaigns/:id/candidates        # List candidates (paginated, filterable)
+GET    /api/candidates/:id                  # Candidate detail
+GET    /api/candidates/:id/report           # Full candidate report
+POST   /api/candidates/:id/reject           # Manual reject
+GET    /api/campaigns/:id/rankings          # Top ranked candidates
+
+# PUBLIC APPLY (no auth, rate-limited)
+POST   /api/public/apply/:campaignSlug      # Submit application + resume upload
+GET    /api/public/campaigns/:slug          # Get public campaign info
+
+# INTERVIEWS
+GET    /api/interview/:sessionToken         # Get interview session (candidate-facing)
+POST   /api/interview/:sessionToken/answer  # Submit answer
+POST   /api/interview/:sessionToken/complete
+GET    /api/campaigns/:id/interviews        # List interview sessions (dashboard)
+
+# PAYMENTS
+POST   /api/payments/create-order           # Create Razorpay order
+POST   /api/payments/verify                 # Verify payment
+POST   /api/payments/webhook                # Razorpay webhook
+GET    /api/payments/history                # Payment history
+
+# WIDGETS
+GET    /api/widgets/:widgetToken            # Widget config (public, for embed.js)
+PUT    /api/widgets/:widgetToken            # Update widget settings
+
+# ANALYTICS
+GET    /api/analytics/overview              # Org-level metrics
+GET    /api/analytics/campaigns/:id         # Campaign-specific analytics
+GET    /api/analytics/funnel/:id            # Conversion funnel
+
+# TEAM
+GET    /api/team                            # List team members
+POST   /api/team/invite                     # Invite member
+PUT    /api/team/:userId/role               # Change role
+DELETE /api/team/:userId                    # Remove member
+
+# ADMIN (internal)
+GET    /api/admin/orgs                      # List all orgs
+GET    /api/admin/training-data             # Export training data
+POST   /api/admin/retention/trigger         # Manual retention run
+```
+
+---
+
+## SECTION 7 — MIDDLEWARE IMPLEMENTATIONS
+
+### 7.1 Tenant Isolation Middleware
+
+This is critical. Every request to a protected route must extract the organization from Clerk, then validate that all queried resources belong to that organization.
+
+```typescript
+// apps/api/src/middleware/tenant.ts
+import { Request, Response, NextFunction } from 'express'
+import { getAuth } from '@clerk/express'
+import { prisma } from '@hr-copilot/database'
+import { AppError } from '../utils/errors'
+
+export async function tenantMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const { orgId, userId } = getAuth(req)
+
+  if (!orgId || !userId) {
+    throw new AppError('Unauthorized', 401)
+  }
+
+  const org = await prisma.organization.findUnique({
+    where: { clerkOrgId: orgId },
+    include: {
+      users: {
+        where: {
+          user: { clerkUserId: userId },
+        },
+      },
+    },
+  })
+
+  if (!org) throw new AppError('Organization not found', 404)
+  if (!org.users.length) throw new AppError('Access denied', 403)
+
+  req.organization = org
+  req.orgUser = org.users[0]
+
+  next()
+}
+```
+
+### 7.2 RBAC Middleware
+
+```typescript
+// apps/api/src/middleware/rbac.ts
+import { UserRole } from '@prisma/client'
+
+const roleHierarchy: Record<UserRole, number> = {
+  OWNER: 4,
+  ADMIN: 3,
+  RECRUITER: 2,
+  VIEWER: 1,
+}
+
+export function requireRole(minRole: UserRole) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const userRole = req.orgUser?.role
+    if (!userRole || roleHierarchy[userRole] < roleHierarchy[minRole]) {
+      throw new AppError('Insufficient permissions', 403)
+    }
+    next()
+  }
+}
+```
+
+### 7.3 Rate Limiting
+
+```typescript
+import rateLimit from 'express-rate-limit'
+import RedisStore from 'rate-limit-redis'
+import { redis } from '../config/redis'
+
+// Public application endpoint — strict
+export const applyRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5, // 5 applications per IP per hour
+  store: new RedisStore({ sendCommand: (...args) => redis.call(...args) }),
+  message: 'Too many applications from this IP',
+})
+
+// Interview endpoint
+export const interviewRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  store: new RedisStore({ sendCommand: (...args) => redis.call(...args) }),
+})
+
+// Dashboard API
+export const dashboardRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 200,
+  store: new RedisStore({ sendCommand: (...args) => redis.call(...args) }),
+})
+```
+
+---
+
+## SECTION 8 — FILE UPLOAD & STORAGE
+
+### 8.1 R2 Upload
+
+File: `packages/storage/src/r2.ts`
+
+```typescript
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+
+export const r2Client = new S3Client({
+  region: 'auto',
+  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: {
+    accessKeyId: process.env.R2_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+  },
+})
+
+export async function uploadResume(
+  buffer: Buffer,
+  fileName: string,
+  mimeType: string,
+  organizationId: string,
+  candidateId: string
+): Promise<{ key: string; url: string }> {
+  const key = `resumes/${organizationId}/${candidateId}/${Date.now()}-${fileName}`
+  await r2Client.send(new PutObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: key,
+    Body: buffer,
+    ContentType: mimeType,
+    Metadata: {
+      organizationId,
+      candidateId,
+    },
+  }))
+  const url = `${process.env.R2_PUBLIC_URL}/${key}`
+  return { key, url }
+}
+
+export async function deleteFile(key: string): Promise<void> {
+  await r2Client.send(new DeleteObjectCommand({
+    Bucket: process.env.R2_BUCKET_NAME!,
+    Key: key,
+  }))
+}
+```
+
+### 8.2 Resume Text Extraction
+
+Use `pdf-parse` for PDF extraction. Use `mammoth` for DOCX. Implement a dispatcher:
+
+```typescript
+// apps/api/src/services/resume.service.ts
+import pdfParse from 'pdf-parse'
+import mammoth from 'mammoth'
+
+export async function extractTextFromFile(
+  buffer: Buffer,
+  mimeType: string
+): Promise<string> {
+  if (mimeType === 'application/pdf') {
+    const result = await pdfParse(buffer)
+    return result.text
+  }
+
+  if (
+    mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    const result = await mammoth.extractRawText({ buffer })
+    return result.value
+  }
+
+  throw new Error(`Unsupported file type: ${mimeType}`)
+}
+```
+
+---
+
+## SECTION 9 — CANDIDATE APPLICATION FLOW (COMPLETE)
+
+This is the core user-facing flow. Implement it exactly as described.
+
+### 9.1 POST /api/public/apply/:campaignSlug
+
+```
+Request: multipart/form-data
+Fields:
+  - resume: File (required, max 5MB, PDF or DOCX only)
+  - firstName: string (required)
+  - lastName: string (required)  
+  - email: string (required, validated)
+  - phone: string (optional)
+  - linkedinUrl: string (optional, URL validated)
+  - githubUrl: string (optional, URL validated)
+  - portfolioUrl: string (optional, URL validated)
+
+Steps:
+1. Validate request with Zod
+2. Find campaign by slug, verify it is ACTIVE and before deadline
+3. Check duplicate application by email+campaignId (return 409 if duplicate)
+4. Validate file type and size
+5. Generate candidateId (cuid)
+6. Upload resume to R2: resumes/{orgId}/{candidateId}/{timestamp}-{filename}
+7. Create Candidate record (status: APPLIED)
+8. Create Resume record
+9. Enqueue resumeParserJob
+10. Return 202 with candidateId and message
+
+Response:
+{
+  "success": true,
+  "candidateId": "cuid",
+  "message": "Application received. You will be notified of next steps."
+}
+```
+
+### 9.2 Worker Chain
+
+```
+[Application Submitted]
+       ↓
+[Queue: resume-parser]
+       ↓ extract text → call AI → store ParsedProfile → update status: SCREENING
+[Queue: jd-matcher]
+       ↓ compare profile to JD → store JdMatch → update matchScore
+[Check: is candidate in top N by matchScore?]
+       ↓ YES                          ↓ NO
+[Queue: question-gen]          [status: REJECTED, send email]
+       ↓ generate 10 questions → create InterviewSession
+[Send interview invite email]
+[Candidate completes interview]
+       ↓
+[Queue: evaluator]
+       ↓ evaluate all Q&A → store CandidateEvaluation
+[Recalculate Rankings]
+       ↓
+[Update CandidateRanking for campaign]
+[Notify recruiter if top candidate changed]
+```
+
+---
+
+## SECTION 10 — INTERVIEW SESSION IMPLEMENTATION
+
+### 10.1 Session Creation
+
+When `question-gen` worker completes:
+
+```typescript
+// In questionGen.worker.ts
+const questions = await generateInterviewQuestions(aiProvider, input)
+
+const session = await prisma.interviewSession.create({
+  data: {
+    candidateId,
+    totalQuestions: questions.length,
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+    questions: {
+      createMany: {
+        data: questions.map((q, i) => ({
+          category: q.category,
+          questionText: q.questionText,
+          context: q.context,
+          orderIndex: i,
+          timeLimitSecs: q.timeLimitSecs,
+        })),
+      },
+    },
+  },
+})
+
+await prisma.candidate.update({
+  where: { id: candidateId },
+  data: { status: 'INTERVIEW_PENDING' },
+})
+
+// Send interview invite email with session link
+// Link format: https://hrcopilot.ai/interview?token={session.sessionToken}
+await sendInterviewInviteEmail(candidate, session)
+```
+
+### 10.2 Interview API Endpoints
+
+**GET /api/interview/:sessionToken**
+- No auth required (public)
+- Validate token + expiry
+- Return session with questions (answer texts NOT included)
+- Do NOT return all questions at once — return one question at a time based on `currentQuestion`
+- If already completed, return summary view
+
+**POST /api/interview/:sessionToken/answer**
+```
+Body: { questionId: string, answerText: string, durationSecs: number }
+Steps:
+1. Validate session is IN_PROGRESS and not expired
+2. Validate questionId belongs to session
+3. Check answer not already submitted
+4. Validate answer length (50 chars min, 5000 chars max)
+5. Save InterviewAnswer
+6. Increment session.currentQuestion
+7. If all questions answered, auto-call complete endpoint
+8. Return next question index
+```
+
+**POST /api/interview/:sessionToken/complete**
+```
+Steps:
+1. Mark session status: COMPLETED
+2. Update candidate status: EVALUATED (pending actual evaluation)
+3. Enqueue evaluator job
+4. Return success
+```
+
+---
+
+## SECTION 11 — PAYMENT INTEGRATION (RAZORPAY)
+
+### 11.1 Pricing Model
+
+Define pricing plans as constants (not in DB initially):
+
+```typescript
+// packages/payments/src/plans.ts
+export const PLANS = {
+  STARTER: {
+    id: 'starter',
+    name: 'Starter',
+    priceINR: 199900,        // ₹1,999 in paise
+    interviewLimit: 50,
+    finalCandidateCount: 3,
+    features: ['1 active campaign', '50 AI interviews', 'Email support'],
+  },
+  GROWTH: {
+    id: 'growth',
+    name: 'Growth',
+    priceINR: 499900,        // ₹4,999
+    interviewLimit: 200,
+    finalCandidateCount: 10,
+    features: ['3 active campaigns', '200 AI interviews', 'Priority support'],
+  },
+  SCALE: {
+    id: 'scale',
+    name: 'Scale',
+    priceINR: 1499900,       // ₹14,999
+    interviewLimit: 1000,
+    finalCandidateCount: 25,
+    features: ['Unlimited campaigns', '1000 AI interviews', 'Dedicated support'],
+  },
+} as const
+```
+
+### 11.2 Order Creation
+
+```typescript
+// POST /api/payments/create-order
+// Body: { campaignId: string, planId: string }
+
+const plan = PLANS[planId]
+const razorpayOrder = await razorpay.orders.create({
+  amount: plan.priceINR,
+  currency: 'INR',
+  receipt: `campaign_${campaignId}`,
+  notes: {
+    campaignId,
+    organizationId: req.organization.id,
+    planId,
+  },
+})
+
+await prisma.payment.create({
+  data: {
+    organizationId: req.organization.id,
+    campaignId,
+    razorpayOrderId: razorpayOrder.id,
+    amount: plan.priceINR,
+    currency: 'INR',
+    status: 'PENDING',
+    planType: planId,
+  },
+})
+
+return { orderId: razorpayOrder.id, amount: plan.priceINR, currency: 'INR' }
+```
+
+### 11.3 Webhook Verification (MANDATORY)
+
+```typescript
+// POST /api/payments/webhook
+// Body is raw buffer (configured in app.ts)
+
+import crypto from 'crypto'
+
+export async function handleRazorpayWebhook(req: Request, res: Response) {
+  const signature = req.headers['x-razorpay-signature'] as string
+  const webhookSecret = env.RAZORPAY_WEBHOOK_SECRET
+
+  const expectedSignature = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(req.body)
+    .digest('hex')
+
+  if (signature !== expectedSignature) {
+    return res.status(400).json({ error: 'Invalid signature' })
+  }
+
+  const event = JSON.parse(req.body.toString())
+
+  if (event.event === 'payment.captured') {
+    const { order_id, id: paymentId, notes } = event.payload.payment.entity
+
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.update({
+        where: { razorpayOrderId: order_id },
+        data: {
+          razorpayPaymentId: paymentId,
+          status: 'PAID',
+        },
+      })
+
+      await tx.hiringCampaign.update({
+        where: { id: notes.campaignId },
+        data: {
+          status: 'ACTIVE',
+          publishedAt: new Date(),
+        },
+      })
+    })
+  }
+
+  res.status(200).json({ received: true })
+}
+```
+
+---
+
+## SECTION 12 — EMBEDDABLE WIDGET
+
+### 12.1 Widget Token System
+
+Each campaign has a unique `widgetToken`. The token is used to load widget configuration without exposing organization IDs.
+
+### 12.2 Public Embed Script
+
+File: `apps/web/public/embed.js`
+
+This script is loaded on the company's own website via a `<script>` tag.
+
+```javascript
+(function () {
+  const scripts = document.querySelectorAll('script[data-hrcopilot]')
+  scripts.forEach(function (script) {
+    const token = script.getAttribute('data-token')
+    const type = script.getAttribute('data-type') || 'button' // button | widget
+
+    if (!token) return
+
+    fetch(`https://hrcopilot.ai/api/widgets/${token}`)
+      .then((r) => r.json())
+      .then((config) => {
+        if (!config.isActive) return
+
+        const container = document.createElement('div')
+        container.id = `hrcopilot-${token}`
+
+        if (type === 'button') {
+          const btn = document.createElement('button')
+          btn.textContent = config.buttonLabel || 'Apply Now'
+          btn.style.cssText = `
+            background: ${config.buttonColor};
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            font-family: inherit;
+          `
+          btn.onclick = function () {
+            window.open(
+              `https://hrcopilot.ai/apply/${config.campaignSlug}`,
+              '_blank'
+            )
+          }
+          container.appendChild(btn)
+        }
+
+        if (type === 'widget') {
+          const iframe = document.createElement('iframe')
+          iframe.src = `https://hrcopilot.ai/embed/${config.campaignSlug}`
+          iframe.style.cssText =
+            'width: 100%; min-height: 600px; border: none; border-radius: 12px;'
+          iframe.allow = 'camera; microphone'
+          container.appendChild(iframe)
+        }
+
+        script.parentNode.insertBefore(container, script.nextSibling)
+      })
+  })
+})()
+```
+
+### 12.3 Embed Codes Returned to Company
+
+```html
+<!-- Apply Button -->
+<script 
+  src="https://hrcopilot.ai/embed.js"
+  data-hrcopilot
+  data-token="WIDGET_TOKEN"
+  data-type="button"
+></script>
+
+<!-- Full Apply Widget -->
+<script 
+  src="https://hrcopilot.ai/embed.js"
+  data-hrcopilot
+  data-token="WIDGET_TOKEN"
+  data-type="widget"
+></script>
+
+<!-- Direct Apply Link -->
+https://hrcopilot.ai/apply/CAMPAIGN_SLUG
+```
+
+---
+
+## SECTION 13 — DATA RETENTION SYSTEM
+
+### 13.1 Retention Scheduler
+
+Run daily via BullMQ repeat jobs.
+
+```typescript
+// apps/api/src/jobs/schedulers/retention.scheduler.ts
+import { queues } from '../queues'
+
+export async function setupRetentionScheduler() {
+  await queues.retention.add(
+    'daily-retention-check',
+    {},
+    {
+      repeat: { cron: '0 2 * * *' }, // 2am UTC daily
+    }
+  )
+}
+```
+
+### 13.2 Retention Worker
+
+```typescript
+// When retentionDeadline has passed for a closed campaign:
+
+async function processCampaignRetention(campaignId: string) {
+  await prisma.$transaction(async (tx) => {
+    // 1. Get all candidates
+    const candidates = await tx.candidate.findMany({
+      where: { campaignId },
+    })
+
+    for (const candidate of candidates) {
+      // 2. Anonymize PII
+      await tx.candidate.update({
+        where: { id: candidate.id },
+        data: {
+          email: `anon-${candidate.id}@deleted.hrcopilot.ai`,
+          firstName: 'REDACTED',
+          lastName: 'REDACTED',
+          phone: null,
+          linkedinUrl: null,
+          githubUrl: null,
+          portfolioUrl: null,
+          isPiiDeleted: true,
+        },
+      })
+
+      // 3. Delete resume from R2
+      if (candidate.resume) {
+        await deleteFile(candidate.resume.r2Key)
+        await tx.resume.delete({ where: { candidateId: candidate.id } })
+      }
+    }
+
+    // 4. Store anonymized training record
+    // (copy scores, Q&A, and anonymized profile to TrainingRecord)
+    await createAnonymizedTrainingRecords(tx, campaignId)
+
+    // 5. Mark campaign as fully archived
+    await tx.hiringCampaign.update({
+      where: { id: campaignId },
+      data: { status: 'ARCHIVED' },
+    })
+  })
+}
+```
+
+---
+
+## SECTION 14 — FRONTEND IMPLEMENTATION
+
+### 14.1 Design System
+
+Use **shadcn/ui** as the component foundation. Extend with custom tokens.
+
+Color palette (add to `tailwind.config.ts` under `extend.colors`):
+```
+brand-blue: #2563EB
+brand-indigo: #4F46E5
+surface: #F8FAFC
+muted: #94A3B8
+success: #16A34A
+warning: #D97706
+danger: #DC2626
+```
+
+Typography: Inter for UI, JetBrains Mono for code/tokens.
+
+### 14.2 Dashboard Layout
+
+The dashboard shell (`app/(dashboard)/layout.tsx`) renders:
+- Left sidebar (fixed, 240px) with nav items
+- Top bar with org switcher + user menu
+- Main content area (scrollable)
+
+Nav items:
+```
+Overview          /dashboard/overview
+Campaigns         /dashboard/campaigns
+Analytics         /dashboard/analytics
+Team              /dashboard/team
+Billing           /dashboard/billing
+Settings          /dashboard/settings
+```
+
+### 14.3 Campaign Creation Form
+
+Multi-step form (4 steps, progress indicator at top):
+
+**Step 1: Basics**
+- Job Title (required)
+- Employment Type (select)
+- Location (text + "Remote" checkbox)
+- Salary Range (min/max + currency)
+
+**Step 2: Requirements**
+- Experience Range (slider, 0-15+ years)
+- Required Skills (tag input with autocomplete)
+- Preferred Skills (tag input)
+- Job Description (rich text editor — use `@uiw/react-md-editor`)
+
+**Step 3: AI Settings**
+- Interview Limit (number input, with tooltip explaining what it means)
+- Final Candidate Count (number input)
+- Application Deadline (date picker)
+
+**Step 4: Review & Pay**
+- Summary of all settings
+- Pricing display
+- Razorpay checkout button
+
+After successful payment:
+- Redirect to campaign detail page
+- Show embed codes + public link with copy buttons
+- Show confetti animation (canvas-confetti)
+
+### 14.4 Candidate Report Page
+
+Route: `/dashboard/campaigns/[id]/applicants/[candidateId]`
+
+Layout:
+```
+┌────────────────────────────────────────────────────┐
+│  Candidate Header                                   │
+│  Name • Role • Applied Date • Status Badge          │
+├────────────┬───────────────────────────────────────┤
+│            │  Score Cards (5 scores as gauges)      │
+│  Sidebar   ├───────────────────────────────────────┤
+│  - Profile │  Recommendation Badge                  │
+│  - Skills  ├───────────────────────────────────────┤
+│  - Match   │  Strengths / Weaknesses / Risks        │
+│    Score   ├───────────────────────────────────────┤
+│            │  Interview Q&A (expandable per Q)      │
+└────────────┴───────────────────────────────────────┘
+```
+
+### 14.5 Public Apply Page
+
+Route: `/apply/[campaignSlug]`
+
+No authentication required. Clean, focused UI.
+
+Steps rendered as a stepper component:
+
+**Step 1 — Your Details**
+```
+First Name    Last Name
+Email         Phone (optional)
+LinkedIn URL (optional)
+GitHub URL (optional)
+Portfolio URL (optional)
+```
+
+**Step 2 — Resume Upload**
+```
+Drag & drop zone (accepts PDF, DOCX)
+Max file size: 5MB
+Show file name + size after selection
+Progress bar during upload
+```
+
+**Step 3 — Submitted**
+```
+Confirmation message
+"We'll review your application and be in touch."
+No application ID exposed to candidate
+```
+
+### 14.6 Interview Page
+
+Route: `/apply/[campaignSlug]/interview?token={sessionToken}`
+
+This page is accessed from the email link. No account required.
+
+Layout:
+- Progress bar (question N of 10)
+- Timer countdown per question
+- Question card (category badge + question text)
+- Textarea for answer (character count display)
+- Submit button
+
+Auto-save draft to localStorage every 10 seconds. On submit, clear draft.
+
+If session expired: show friendly expiry message with option to request a new session.
+
+---
+
+## SECTION 15 — SECURITY IMPLEMENTATION
+
+### 15.1 Input Validation
+
+Every request body must be validated with Zod before reaching the controller. Use this middleware pattern:
+
+```typescript
+export function validate<T extends z.ZodSchema>(schema: T) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const result = schema.safeParse(req.body)
+    if (!result.success) {
+      throw new AppError(
+        'Validation failed',
+        400,
+        result.error.flatten().fieldErrors
+      )
+    }
+    req.body = result.data
+    next()
+  }
+}
+```
+
+### 15.2 SQL Injection
+
+Prisma uses parameterized queries by default. **Never use `prisma.$queryRaw` with string interpolation.** If raw queries are needed, use `prisma.$queryRawUnsafe` only with fully sanitized inputs, and add a lint rule to flag any use.
+
+### 15.3 XSS Protection
+
+- All user content stored in DB is escaped on render
+- Next.js renders React which escapes by default
+- Never use `dangerouslySetInnerHTML` with user content
+- Helmet sets appropriate CSP headers
+
+### 15.4 File Upload Security
+
+```typescript
+const ALLOWED_MIME_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]
+const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
+
+// Validate mime type (do NOT trust Content-Type header alone)
+// Use `file-type` library to detect actual file signature
+import { fileTypeFromBuffer } from 'file-type'
+
+const detected = await fileTypeFromBuffer(buffer)
+if (!detected || !ALLOWED_MIME_TYPES.includes(detected.mime)) {
+  throw new AppError('Invalid file type', 400)
+}
+```
+
+### 15.5 Audit Logging
+
+Every state-changing API call must write an audit log:
+
+```typescript
+await prisma.auditLog.create({
+  data: {
+    organizationId: req.organization.id,
+    userId: req.orgUser?.userId,
+    action: 'CREATE',
+    resource: 'HiringCampaign',
+    resourceId: campaign.id,
+    details: { title: campaign.title },
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  },
+})
+```
+
+---
+
+## SECTION 16 — TRAINING DATA PIPELINE
+
+Every completed interview creates a `TrainingRecord`. Implement `createAnonymizedTrainingRecords` in the retention worker:
+
+```typescript
+async function createAnonymizedTrainingRecords(
+  tx: PrismaTransactionClient,
+  campaignId: string
+) {
+  const campaign = await tx.hiringCampaign.findUnique({
+    where: { id: campaignId },
+  })
+
+  const completedCandidates = await tx.candidate.findMany({
+    where: {
+      campaignId,
+      status: { in: ['EVALUATED', 'RANKED'] },
+    },
+    include: {
+      parsedProfile: true,
+      jdMatch: true,
+      interviewSession: {
+        include: { questions: { include: { answer: true } } },
+      },
+      evaluation: true,
+      ranking: true,
+    },
+  })
+
+  for (const candidate of completedCandidates) {
+    await tx.trainingRecord.create({
+      data: {
+        campaignId,
+        requiredSkills: campaign!.requiredSkills,
+        preferredSkills: campaign!.preferredSkills,
+        experienceRange: {
+          min: campaign!.experienceMinYears,
+          max: campaign!.experienceMaxYears,
+        },
+        candidateSkills: candidate.parsedProfile?.skills ?? [],
+        techStack: candidate.parsedProfile?.techStack ?? [],
+        matchScore: candidate.matchScore ?? 0,
+        questions: candidate.interviewSession?.questions.map((q) => ({
+          category: q.category,
+          text: q.questionText,
+        })) ?? [],
+        answers: candidate.interviewSession?.questions.map((q) => ({
+          questionId: q.id,
+          text: q.answer?.answerText ?? '',
+          duration: q.answer ? undefined : null,
+        })) ?? [],
+        scores: {
+          technical: candidate.evaluation?.technicalScore,
+          communication: candidate.evaluation?.communicationScore,
+          problemSolving: candidate.evaluation?.problemSolvingScore,
+          experience: candidate.evaluation?.experienceScore,
+          overall: candidate.evaluation?.overallScore,
+        },
+        recommendation: candidate.evaluation?.recommendation ?? 'REJECT',
+        finalOutcome: candidate.ranking?.isTopCandidate ? 'SELECTED' : 'NOT_SELECTED',
+        isAnonymized: true,
+      },
+    })
+  }
+}
+```
+
+---
+
+## SECTION 17 — ANALYTICS
+
+### Overview Metrics (per Organization)
+
+```typescript
+// GET /api/analytics/overview
+{
+  totalCampaigns: number
+  activeCampaigns: number
+  totalApplicants: number
+  totalInterviewsCompleted: number
+  averageMatchScore: number
+  averageTimeToEvaluate: number  // hours
+  topSkillsInDemand: string[]
+  conversionRates: {
+    applied: number
+    screened: number
+    interviewed: number
+    evaluated: number
+  }
+}
+```
+
+### Campaign Funnel
+
+```typescript
+// GET /api/analytics/funnel/:campaignId
+{
+  applied: number
+  screened: number
+  eligibleForInterview: number
+  invitesSent: number
+  interviewsStarted: number
+  interviewsCompleted: number
+  evaluated: number
+  topRanked: number
+}
+```
+
+Compute these with efficient Prisma groupBy queries, not N+1 loops.
+
+---
+
+## SECTION 18 — DEPLOYMENT ARCHITECTURE
+
+### Infrastructure
+
+```
+┌────────────────────────────────────────────────────────────┐
+│                      Vercel (apps/web)                      │
+│  Next.js App — SSR + API Routes for public pages           │
+└──────────────────────────┬─────────────────────────────────┘
+                           │ HTTPS
+┌──────────────────────────▼─────────────────────────────────┐
+│                   Railway / Render (apps/api)               │
+│  Express.js API + BullMQ Workers                           │
+│  Min 2 instances, auto-scale to 10                         │
+└──────────┬─────────────────────────────┬───────────────────┘
+           │                             │
+┌──────────▼──────────┐    ┌────────────▼────────────────────┐
+│  Neon PostgreSQL     │    │  Upstash Redis                   │
+│  Connection pooling  │    │  BullMQ + Rate limiting + Cache  │
+│  via PgBouncer       │    └─────────────────────────────────┘
+└──────────────────────┘
+           
+┌───────────────────────────────────┐
+│  Cloudflare R2 (file storage)     │
+│  Public bucket for resumes        │
+│  Lifecycle: auto-delete after     │
+│  retention period                 │
+└───────────────────────────────────┘
+```
+
+### Environment Strategy
+
+- `development`: local Docker (postgres + redis) + Neon dev branch
+- `staging`: full cloud stack, separate Neon database, test Razorpay keys
+- `production`: Neon production, Upstash Redis, Railway with 2+ replicas
+
+### Turbo Pipeline
+
+```json
+// turbo.json
+{
+  "pipeline": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {},
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "db:generate": {
+      "cache": false
+    }
+  }
+}
+```
+
+---
+
+## SECTION 19 — ERROR HANDLING STANDARD
+
+All errors extend `AppError`:
+
+```typescript
+export class AppError extends Error {
+  constructor(
+    public message: string,
+    public statusCode: number = 500,
+    public details?: unknown
+  ) {
+    super(message)
+    this.name = 'AppError'
+  }
+}
+```
+
+Error handler returns consistent shape:
+
+```typescript
+// All error responses:
+{
+  "error": {
+    "message": "string",
+    "code": "VALIDATION_ERROR | NOT_FOUND | UNAUTHORIZED | ...",
+    "details": {} // optional, validation errors only
+  }
+}
+```
+
+Never expose stack traces in production. Never expose Prisma error messages directly (log them, return generic message).
+
+---
+
+## SECTION 20 — TESTING REQUIREMENTS
+
+### Unit Tests (Vitest)
+
+- All AI task functions (mock the provider)
+- All service functions (mock Prisma)
+- All utility functions
+
+### Integration Tests (Supertest)
+
+- Full application flow: apply → parse → match → interview → evaluate
+- Payment webhook verification
+- Widget token validation
+- RBAC enforcement (test all role combinations)
+
+### E2E (Playwright)
+
+- Campaign creation → payment → get embed code
+- Candidate application flow (full)
+- Interview completion flow (full)
+- Dashboard data display
+
+---
+
+## SECTION 21 — IMPLEMENTATION ORDER
+
+Follow this sequence. Do not skip steps.
+
+```
+Phase 1 — Foundation (Week 1-2)
+  [x] Monorepo setup with Turbo + pnpm
+  [x] packages/database — Prisma schema + migrations
+  [x] packages/types — shared TypeScript types
+  [x] packages/auth — Clerk integration + RBAC
+  [x] apps/api — Express server + middleware + env validation
+
+Phase 2 — Core Backend (Week 3-4)
+  [x] packages/ai — all 4 AI tasks + prompts + providers
+  [x] packages/storage — R2 upload/download/delete
+  [x] packages/payments — Razorpay order + webhook
+  [x] apps/api — all routes + controllers + services
+  [x] apps/api — BullMQ queues + all 5 workers
+
+Phase 3 — Frontend Shell (Week 5)
+  [x] apps/web — Next.js 15 setup + Clerk provider
+  [x] apps/web — Dashboard layout + navigation
+  [x] apps/web — Authentication pages
+
+Phase 4 — Core Features (Week 6-7)
+  [x] Campaign creation multi-step form
+  [x] Razorpay checkout integration
+  [x] Campaign detail + embed code display
+  [x] Public apply page (full flow)
+  [x] Interview page (full flow)
+
+Phase 5 — Dashboard Features (Week 8)
+  [x] Candidates list with filters + search
+  [x] Candidate report page
+  [x] Rankings page
+  [x] Analytics overview
+  [x] Team management
+  [x] Billing page
+
+Phase 6 — Production Hardening (Week 9)
+  [x] Rate limiting on all public routes
+  [x] Audit logging verification
+  [x] Retention scheduler setup
+  [x] embed.js script + widget system
+  [x] Error boundary + fallback UI
+
+Phase 7 — Testing + Launch (Week 10)
+  [x] Unit tests
+  [x] Integration tests
+  [x] E2E tests
+  [x] Performance testing (1000 concurrent applicants)
+  [x] Security audit
+  [x] Production deployment
+```
+
+---
+
+## SECTION 22 — THINGS YOU MUST NOT DO
+
+- **Do not** call OpenRouter directly from any route handler, controller, or service outside `packages/ai`.
+- **Do not** skip Zod validation on any request body, including webhooks.
+- **Do not** use `any` type in TypeScript. Configure `strict: true` in all `tsconfig.json` files.
+- **Do not** store raw passwords anywhere. Clerk handles all auth.
+- **Do not** share database clients between workers and the HTTP server — instantiate separately.
+- **Do not** log sensitive data (email, PII, Razorpay keys).
+- **Do not** trust client-sent `organizationId` — always derive it from the Clerk token.
+- **Do not** let any campaign query run without `organizationId` in the `where` clause.
+- **Do not** return internal error messages to clients in production.
+- **Do not** block the main thread with PDF parsing — always do it inside a worker.
+- **Do not** automatically advance a candidate to "hired" status under any circumstances.
+
+---
+
+## SECTION 23 — PACKAGE VERSIONS (PINNED)
+
+```json
+{
+  "next": "15.3.0",
+  "react": "19.0.0",
+  "typescript": "5.7.2",
+  "tailwindcss": "3.4.17",
+  "@clerk/nextjs": "6.x",
+  "@clerk/express": "1.x",
+  "prisma": "6.x",
+  "@prisma/client": "6.x",
+  "express": "5.x",
+  "bullmq": "5.x",
+  "ioredis": "5.x",
+  "zod": "3.x",
+  "@aws-sdk/client-s3": "3.x",
+  "razorpay": "2.x",
+  "pdf-parse": "1.x",
+  "mammoth": "1.x",
+  "file-type": "19.x",
+  "framer-motion": "11.x",
+  "vitest": "2.x",
+  "@playwright/test": "1.x"
+}
+```
+
+---
+
+## APPENDIX A — QUESTION GENERATION RULES
+
+The question generator must produce questions across these categories in this distribution:
+
+```
+RESUME:        2 questions  — based on actual projects/roles in resume
+TECHNICAL:     3 questions  — based on required skills for the job
+SCENARIO:      2 questions  — role-specific hypothetical scenarios
+BEHAVIORAL:    2 questions  — past behavior + teamwork
+COMMUNICATION: 1 question   — ability to explain a complex topic simply
+```
+
+Each question must reference specific information from the candidate's profile or the job description. Generic questions like "Tell me about yourself" are not acceptable. The prompt must explicitly instruct the model: "Do not generate generic questions. Every question must reference a specific skill, project, technology, or scenario from the provided context."
+
+---
+
+## APPENDIX B — MATCHING SCORE FORMULA
+
+Implement score normalization consistently:
+
+```
+matchScore = (
+  skillsScore    * 0.40 +
+  experienceScore * 0.30 +
+  techStackScore  * 0.20 +
+  educationScore  * 0.10
+) * 100
+
+Round to 1 decimal place.
+Store as Float in DB.
+Display as "87.3%" in UI.
+```
+
+For interview-based scores:
+```
+overallScore = (
+  technicalScore      * 0.35 +
+  problemSolvingScore * 0.25 +
+  communicationScore  * 0.20 +
+  experienceScore     * 0.15 +
+  confidenceScore     * 0.05
+)
+```
+
+---
+
+## APPENDIX C — EMAIL NOTIFICATIONS
+
+Use **Resend** (resend.com) for transactional email.
+
+Events that trigger email:
+
+| Event | Recipient | Template |
+|---|---|---|
+| Application received | Candidate | Confirmation with timeline |
+| Interview invite | Candidate | Link + deadline + instructions |
+| Interview completed | Recruiter | New completed interview notification |
+| Interview expired | Candidate | Sorry, session expired |
+| Campaign has top N candidates | Recruiter | Rankings ready |
+| Payment successful | Company admin | Receipt |
+
+All email templates use React Email (react.email). Store templates in `apps/api/src/email/templates/`.
+
+---
+
+*End of HR Copilot Implementation Prompt — v1.0*
+*Total Sections: 23 + 3 Appendices*
+*This document is the single source of truth for the implementation.*

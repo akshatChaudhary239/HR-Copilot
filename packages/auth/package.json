@@ -1,0 +1,17 @@
+{
+  "name": "@hr-copilot/auth",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@clerk/express": "^1.0.0",
+    "@hr-copilot/database": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.7.2",
+    "express": "5.0.0"
+  }
+}

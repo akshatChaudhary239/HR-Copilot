@@ -1,0 +1,19 @@
+{
+  "name": "@hr-copilot/database",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "scripts": {
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "build": "tsc",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "prisma": "^6.0.0",
+    "typescript": "5.7.2"
+  }
+}
